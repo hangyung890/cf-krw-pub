@@ -1,0 +1,52 @@
+name: build
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch upstream
+        run: git clone --depth 1 https://github.com/wh1te4ever/darksword-kexploit-fun.git src
+      - name: apply overlay
+        run: |
+          cp overlay/ViewController.m src/darksword-kexploit-fun/ViewController.m
+          cp overlay/LogTextView.m src/darksword-kexploit-fun/LogTextView.m
+          cp overlay/kexploit_opa334.m src/darksword-kexploit-fun/kexploit/kexploit_opa334.m
+          cp overlay/RemoteCall.m src/darksword-kexploit-fun/TaskRop/RemoteCall.m
+          cp overlay/VM.m src/darksword-kexploit-fun/TaskRop/VM.m
+          cp overlay/VM.h src/darksword-kexploit-fun/TaskRop/VM.h
+          cp overlay/RemoteCall.h src/darksword-kexploit-fun/TaskRop/RemoteCall.h
+          cp overlay/ViewController.h src/darksword-kexploit-fun/ViewController.h
+          cp overlay/Main.storyboard src/darksword-kexploit-fun/Base.lproj/Main.storyboard
+          grep -c onReadGameHeader src/darksword-kexploit-fun/ViewController.m
+      - name: ldid
+        run: brew install ldid
+      - name: build xpf
+        working-directory: src/darksword-kexploit-fun/XPF
+        run: |
+          make output/macos/libxpf.dylib output/ios/libxpf.dylib
+          touch output/macos/xpf_test output/ios/xpf_test
+      - name: build app
+        working-directory: src
+        run: |
+          set -o pipefail
+          xcodebuild -project darksword-kexploit-fun.xcodeproj -scheme darksword-kexploit-fun \
+            -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/kfun.xcarchive" ARCHS=arm64e ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" \
+            archive 2>&1 | tail -n 200
+      - name: package
+        working-directory: src
+        run: |
+          APP=$(find build/kfun.xcarchive/Products/Applications -maxdepth 1 -name '*.app' | head -1)
+          test -n "$APP"
+          plutil -insert UIBackgroundModes -json '["audio"]' "$APP/Info.plist" || true
+          mkdir -p build/Payload && cp -R "$APP" build/Payload/
+          cd build && zip -qry kfun.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kfun-ipa
+          path: src/build/kfun.ipa
